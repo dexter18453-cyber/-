@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /route-ocr.html
+Sitemap: https://to-tameio-mou.onrender.com/sitemap.xml
