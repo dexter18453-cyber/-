@@ -12,10 +12,10 @@ function validMeta(m){return m&&/^[0-9a-f]{64}$/.test(m.key)&&Number.isSafeInteg
 function rememberDevice(){try{navigator.storage?.persist?.().catch(()=>{})}catch{}}
 function rememberAccount(email){if(meta){putMeta({...meta,email});show();rememberDevice()}}
 
-function note(s){status.textContent=s;banner.textContent=s}
+function note(s){status.textContent=s;banner.textContent=s;compareConflict()}
 function readMeta(){try{const m=JSON.parse(localStorage.getItem(META));return validMeta(m)}catch{return null}}
 function putMeta(m){localStorage.setItem(META,JSON.stringify(m));localStorage.removeItem(SIGNOUT);meta=m;backupSession(m)}
-function show(){const profile=$('accountProfile');if(profile){profile.textContent=meta?(meta.email?'Συνδεδεμένος λογαριασμός: '+meta.email:'Συνδεδεμένο ιδιωτικό Ταμείο σε αυτή τη συσκευή'):'Δεν είσαι συνδεδεμένος σε αυτή τη συσκευή';$('accountForm').hidden=!!meta?.email; $('accountLogout').hidden=!meta; if(meta?.email)$('accountEmail').value=meta.email;}create.hidden=connect.hidden=input.hidden=!!meta;copy.hidden=disconnect.hidden=retry.hidden=!meta;pull.hidden=!conflict;create.disabled=connect.disabled=copy.disabled=disconnect.disabled=pull.disabled=retry.disabled=busy}
+function show(){const profile=$('accountProfile');if(profile){profile.textContent=meta?(meta.email?'Συνδεδεμένος λογαριασμός: '+meta.email:'Συνδεδεμένο ιδιωτικό Ταμείο σε αυτή τη συσκευή'):'Δεν είσαι συνδεδεμένος σε αυτή τη συσκευή';$('accountForm').hidden=!!meta?.email; $('accountLogout').hidden=!meta; if(meta?.email)$('accountEmail').value=meta.email;}create.hidden=connect.hidden=input.hidden=!!meta;copy.hidden=disconnect.hidden=retry.hidden=!meta;pull.hidden=!conflict;create.disabled=connect.disabled=copy.disabled=disconnect.disabled=pull.disabled=retry.disabled=busy;identity();compareConflict()}
 function hex(a){return Array.from(new Uint8Array(a),x=>x.toString(16).padStart(2,'0')).join('')}
 async function digest(s){return crypto.subtle.digest('SHA-256',ENC.encode(s))}
 async function fp(s){return hex(await digest('tameio-snapshot-v1:'+s))}
@@ -23,9 +23,51 @@ async function keys(root){const token=hex(await digest('tameio-auth-v1:'+root)),
 function b64(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
 async function encrypt(s,k){const iv=crypto.getRandomValues(new Uint8Array(12)),data=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,ENC.encode(s))),out=new Uint8Array(iv.length+data.length);out.set(iv);out.set(data,iv.length);return b64(out)}
 async function decrypt(c,k){const a=Uint8Array.from(atob(c),s=>s.charCodeAt(0));if(a.length<29)throw Error('invalid ciphertext');const raw=DEC.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12)},k,a.slice(12)));const next=JSON.parse(raw);if(!valid(next))throw Error('invalid data');return {raw,next}}
-async function call(k,body){const opt={method:body?'PUT':'GET',cache:'no-store',headers:{Authorization:'Bearer '+k.token},signal:AbortSignal.timeout?AbortSignal.timeout(90000):undefined};if(body){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const r=await fetch(API,opt);if(r.status===409)throw Object.assign(Error('conflict'),{conflict:true});if(!r.ok)throw Error('connection');return r.json()}
+async function call(k,body){const opt={method:body?'PUT':'GET',cache:'no-store',headers:{Authorization:'Bearer '+k.token},signal:AbortSignal.timeout?AbortSignal.timeout(90000):undefined};if(body){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}const r=await fetch(API,opt);if(r.status===409)throw Object.assign(Error('conflict'),{conflict:true});if(!r.ok)throw Object.assign(Error('connection'),{httpStatus:r.status});return r.json()}
 function snapshot(){return JSON.stringify(state)}
 function restore(next){if(error)throw Error('local error');const old=localStorage.getItem(KEY);if(old)localStorage.setItem(KEY+'_before_cloud',old);localStorage.setItem(KEY,JSON.stringify(next));state=next;settingsFill();if(typeof smartFill==='function')smartFill();render()}
+
+// A short, non-secret fingerprint distinguishes vaults without exposing their root keys.
+let identitySeq=0;
+async function identity(){
+ const seq=++identitySeq,m=meta,el=$('vaultIdentity');if(!el)return;
+ if(!m){el.textContent='Δεν υπάρχει ενεργό online Ταμείο.';return}
+ try{const id=(await fp('device-vault-identity:'+m.key)).slice(0,12).toUpperCase();
+ if(seq!==identitySeq||meta?.key!==m.key)return;
+ el.textContent='Κωδικός Ταμείου: '+id.match(/.{4}/g).join('-')+' · Έκδοση δεδομένων: '+m.version;
+ }catch{if(seq===identitySeq)el.textContent='Δεν ήταν δυνατός ο έλεγχος ταυτότητας.'}
+}
+function describeLedger(x){
+ const entries=x.entries||[],work=entries.filter(e=>e.kind==='income'&&e.source==='Πλαίσιο'&&e.amount>0),last=entries.map(e=>e.date).sort().pop()||'—';
+ return 'Κινήσεις: '+entries.length+' · Μεροκάματα Πλαισίου: '+work.length+' · Τελευταία κίνηση: '+last+' · Βάρδιες: '+(x.shifts||[]).length;
+}
+function compareConflict(){
+ const el=$('vaultCompare'),btn=$('vaultPublishLocal');if(!el||!btn)return;
+ el.hidden=!conflict;btn.hidden=!conflict;btn.disabled=busy;
+ if(conflict)el.textContent='Αυτή η συσκευή: '+describeLedger(state)+'\nOnline: '+describeLedger(conflict.next);
+ else el.textContent='';
+}
+async function publishLocal(){
+ if(busy||!meta||!conflict||error)return;
+ const c=conflict,m=meta,raw=snapshot();
+ if(!confirm('Χρήση των στοιχείων ΑΥΤΗΣ της συσκευής ως σωστό online αντίγραφο;\n'+describeLedger(state)+'\nΤο προηγούμενο online αντίγραφο θα φυλαχθεί στη συσκευή. Χρησιμοποίησέ το μόνο από τη συσκευή που έχει όλα τα σωστά στοιχεία.'))return;
+ busy=true;show();note('Αποθήκευση επιλεγμένου αντιγράφου…');
+ try{
+  const k=await keys(m.key),latest=await call(k);
+  if(latest.version!==c.remote.version||latest.ciphertext!==c.remote.ciphertext||snapshot()!==raw){again=true;note('Άλλαξαν τα δεδομένα. Χρειάζεται νέος έλεγχος.');return}
+  const local=JSON.parse(raw);if(!valid(local))throw Error('invalid local');
+  // Keep an encrypted copy of the old remote snapshot and the exact local snapshot before publishing.
+  localStorage.setItem(KEY+'_before_remote_publish',JSON.stringify({version:latest.version,ciphertext:latest.ciphertext}));
+  localStorage.setItem(KEY+'_before_local_publish',raw);
+  const ciphertext=await encrypt(raw,k.key),base=await fp(raw);if(ciphertext.length>4000000)throw Error('size');
+  const result=await call(k,{version:latest.version,ciphertext});
+  putMeta({...m,version:result.version,base});conflict=null;note('Online · αποθηκεύτηκε');
+  if(snapshot()!==raw)again=true;
+ }catch(e){if(e.conflict)again=true;note('Δεν επιβεβαιώθηκε η αποθήκευση. Τα τοπικά στοιχεία παραμένουν.')}
+ finally{busy=false;show();if(again){again=false;schedule()}}
+}
+$('vaultPublishLocal').onclick=publishLocal;
+
 function schedule(){clearTimeout(timeout);timeout=setTimeout(sync,800)}
 async function sync(){
  if(!meta)return;if(busy){again=true;return}
@@ -53,7 +95,7 @@ async function sync(){
   if(cipher.length>4000000){note('Το αντίγραφο είναι πολύ μεγάλο. Κράτησε αρχείο JSON.');return}
   const written=await call(k,{version:remote.version,ciphertext:cipher});putMeta({...m,version:written.version,base:initialHash});note('Online · αποθηκεύτηκε');
   if(snapshot()!==initial)again=true;
- }catch(e){if(e.conflict){again=true;note('Έλεγχος νέας έκδοσης…')}else note('Δεν ολοκληρώθηκε ο συγχρονισμός. Τα τοπικά δεδομένα παραμένουν.')}
+ }catch(e){if(e.conflict){again=true;note('Έλεγχος νέας έκδοσης…')}else note(location.origin!=='https://to-tameio-mou.onrender.com'?'Τοπική δοκιμή: άνοιξε την κανονική online εφαρμογή για συγχρονισμό.':'Δεν ολοκληρώθηκε ο συγχρονισμός'+(e.httpStatus?' (HTTP '+e.httpStatus+')':e.name==='TimeoutError'?' (λήξη χρόνου αναμονής)':'')+'. Τα τοπικά δεδομένα παραμένουν.')}
  finally{busy=false;show();if(again){again=false;schedule()}}
 }
 create.onclick=()=>{if(busy||meta||error)return;if(!confirm('Να δημιουργηθεί ιδιωτικό online αντίγραφο από τα δεδομένα αυτής της συσκευής;'))return;try{putMeta({key:hex(crypto.getRandomValues(new Uint8Array(32))),version:0,base:null});show();sync()}catch{note('Δεν έγινε τοπική αποθήκευση του κλειδιού.')}}
