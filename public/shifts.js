@@ -23,9 +23,9 @@ function askDayTips(src,d){
  if(delta<0){alert('Το ποσό είναι μικρότερο από τα ήδη καταχωρισμένα tips. Διόρθωσε τις προηγούμενες κινήσεις στο Ιστορικό.');return}
  if(delta===0){toast('Τα tips της ημέρας έχουν ήδη καταχωριστεί');return}
  if(error)return;
- const e={id:uid(),kind:'income',source:src,date:d,amount:0,tip:delta,deduction:0,hours:0,status:'paid',paidDate:d,note:'Tips ημέρας'};
+ const e={id:uid(),kind:'income',source:src,date:d,amount:0,tip:delta,deduction:0,hours:0,status:'pending',paidDate:'',note:'Tips ημέρας'};
  const next={...state,entries:[...state.entries,e]};if(!valid(next)){alert('Δεν έγινε καταχώριση tips.');return}
- state.entries.push(e);save();if(!error)toast('Προστέθηκαν '+money(delta)+' στο πορτοφόλι tips');
+ state.entries.push(e);save();if(!error)toast('Προστέθηκαν '+money(delta)+' στα απλήρωτα tips');
 }
 function renderDayReports(m){
  const el=$('dayReports');if(!el)return;
