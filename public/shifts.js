@@ -19,13 +19,9 @@ function askDayTips(src,d){
  const existing=dayTipAmount(src,d),raw=prompt('Συνολικά tips ημέρας '+prettyDate(d)+' · '+src+' (ευρώ). Ήδη καταχωρισμένα: '+money(existing)+'. Γράψε το συνολικό ποσό, όχι επιπλέον tips.',euro(existing));
  if(raw===null)return;
  if(!/^\d+(?:[.,]\d{1,2})?$/.test(raw.trim())){alert('Γράψε έγκυρο ποσό, π.χ. 15 ή 15,50.');return}
- const total=cents(raw),delta=total-existing;if(!validMoney(total)){alert('Μη έγκυρο ποσό');return}
- if(delta<0){alert('Το ποσό είναι μικρότερο από τα ήδη καταχωρισμένα tips. Διόρθωσε τις προηγούμενες κινήσεις στο Ιστορικό.');return}
- if(delta===0){toast('Τα tips της ημέρας έχουν ήδη καταχωριστεί');return}
- if(error)return;
- const e={id:uid(),kind:'income',source:src,date:d,amount:0,tip:delta,deduction:0,hours:0,status:'pending',paidDate:'',note:'Tips ημέρας'};
- const next={...state,entries:[...state.entries,e]};if(!valid(next)){alert('Δεν έγινε καταχώριση tips.');return}
- state.entries.push(e);save();if(!error)toast('Προστέθηκαν '+money(delta)+' στα απλήρωτα tips');
+ const total=cents(raw.trim());if(!validMoney(total)){alert('Μη έγκυρο ποσό');return}
+ if(total<existing&&!confirm('Διόρθωση ημερήσιων tips '+money(existing)+' → '+money(total)+';'))return;
+ setDailyTips(src,d,total);
 }
 function renderDayReports(m){
  const el=$('dayReports');if(!el)return;
