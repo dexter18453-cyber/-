@@ -1,17 +1,42 @@
 name: Payment reminders
 on:
+  push:
+    branches: [main, feature/payment-push-reminders]
   schedule:
     - cron: '12 6,7,10 * * *'
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: payment-reminder-dispatch
-  cancel-in-progress: false
 jobs:
-  dispatch:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+      - run: |
+          npm install --no-save --no-package-lock pg@8.16.3
+          node -e "require('web-push')"
+          node --check sync-server.cjs
+          node --check public/reminders.js
+          node --check public/sw.js
+          node --check public/vault.js
+          node --test tests/push-reminders.test.cjs
+  dispatch:
+    if: github.event_name != 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: payment-reminder-dispatch
+      cancel-in-progress: false
+    steps:
       - name: Dispatch due reminders
-        run: curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 15 --max-time 100 -X POST https://to-tameio-mou-sync.onrender.com/push/dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl --fail --silent --show-error -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=tameio-payment-reminders" | jq -er .value)
+          echo "::add-mask::$TOKEN"
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 15 --max-time 100 -H "Authorization: Bearer $TOKEN" -X POST https://to-tameio-mou-sync.onrender.com/push/dispatch
