@@ -8,7 +8,6 @@ test('reject invalid dates and empty names',()=>{assert.equal(validDate('2026-02
 test('allow known push providers and reject private addresses and lookalikes',()=>{const keys={p256dh:'A'.repeat(87),auth:'A'.repeat(22)};for(const endpoint of ['https://web.push.apple.com/x','https://fcm.googleapis.com/fcm/send/x','https://updates.push.services.mozilla.com/wpush/v2/x'])assert.equal(subscription({endpoint,keys}),true);for(const endpoint of ['http://web.push.apple.com/x','https://127.0.0.1/x','https://web.push.apple.com.evil.example/x','https://web.push.apple.com:8080/x','https://someone@web.push.apple.com/x'])assert.equal(subscription({endpoint,keys}),false)});
 
 // Exercise the real front-end click handlers with synthetic device and network fixtures.
-const {test}=require('node:test');
 const fs=require('node:fs');
 const {webcrypto}=require('node:crypto');
 const vm=require('node:vm');
