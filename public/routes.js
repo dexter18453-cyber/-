@@ -28,22 +28,28 @@ function renderRoute(){
 function addressOK(address,area,eta,parcels){
  return typeof address==='string'&&address.length>=4&&address.length<=180&&/\p{L}{2}/u.test(address)&&/\d{1,4}\s*[Α-ΩA-Zα-ωa-z]?\s*$/u.test(address)&&!/\d{5,}/.test(address)&&typeof area==='string'&&/\p{L}{3}/u.test(area)&&!/\d/.test(area)&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(eta)&&Number.isInteger(parcels)&&parcels>=1&&parcels<=999
 }
+function normalizeRouteTime(value){
+ const m=String(value||'').trim().match(/^([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)$/);
+ return m?m[1].padStart(2,'0')+':'+m[2]:''
+}
 function parseRows(raw){
  const rows=[],seen=new Set();
  for(const line of raw.split(/\r?\n/)){
   const clean=line.trim().replace(/[|¦]/g,' ').replace(/\s+/g,' ');if(!clean)continue;
   const cols=line.split(';').map(v=>v.trim());
   let no,address='',area='',eta='',parcels=0;
-  if(cols.length===5&&/^\d{1,3}$/.test(cols[0])){no=Number(cols[0]);address=cols[1];area=cols[2];eta=cols[3];parcels=/^\d{1,3}$/.test(cols[4])?Number(cols[4]):0}
-  else{
-   const m=clean.match(/^(\d{1,3})[.)]?\s+(.+)$/);if(!m)continue;no=Number(m[1]);
-   const post=m[2].match(/(?:^|\s)(?:\d{5}|\d{3}\s\d{2})\s+(.+)$/);if(!post)continue;
-   const rest=post[1];const time=rest.match(/(?:^|\s)((?:[01]\d|2[0-3])[:.][0-5]\d)(?=\s|$)/);if(!time)continue;eta=time[1].replace('.',':');
-   const before=rest.slice(0,time.index).trim();
-   // End of street is its house number; remaining text is the municipality.
-   const split=before.match(/^(.+?\d{1,4}[Α-ΩA-Zα-ωa-z]?)\s+([\p{L}][\p{L}\s.'-]+)$/u);if(!split)continue;
-   address=split[1];area=split[2].trim();
-   const last=rest.match(/\s(\d{1,3})$/);if(last)parcels=Number(last[1]);
+  if(cols.length===5&&/^\d{1,3}$/.test(cols[0])){
+   no=Number(cols[0]);address=cols[1];area=cols[2];eta=normalizeRouteTime(cols[3]);parcels=/^\d{1,3}$/.test(cols[4])?Number(cols[4]):0;
+  }else{
+   const first=clean.match(/^(?:#\s*)?(\d{1,3})[.)]?\s+(.+)$/);if(!first)continue;no=Number(first[1]);
+   const tail=first[2].match(/^(.+?)\s+([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)\s+(?:\S+\s+)*?(\d{1,3})$/);if(!tail)continue;
+   eta=normalizeRouteTime(tail[2]+':'+tail[3]);parcels=Number(tail[4]);
+   let before=tail[1].trim();
+   const post=before.match(/(?:^|\s)(?:\d{5}|\d{3}\s\d{2})\s+(.+)$/);
+   if(post)before=post[1].trim();
+   else if(!/^[\p{L}]/u.test(before))continue; // No readable postcode: do not infer an address from unrelated leading numeric fields.
+   const split=before.match(/^(.+?\d{1,4}[Α-ΩA-Zα-ωa-z]?)\s+([\p{L}][\p{L}\s.'’\-]+)$/u);if(!split)continue;
+   address=split[1].trim();area=split[2].trim();
   }
   if(!no||seen.has(no)||!addressOK(address,area,eta,parcels))continue;seen.add(no);rows.push(newStop(no,address,area,eta,parcels));
  }
@@ -53,7 +59,7 @@ function expectedCount(){const n=Number($('routeExpected').value);return Number.
 function completeRows(rows){const n=expectedCount();return n>0&&rows.length===n&&rows.every((s,i)=>s.no===i+1)}
 function clearOCR(){clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=null;$('routePhoto').value=''}
 $('routePhoto').onchange=()=>{const f=$('routePhoto').files[0];if(!f)return;if(!confirm('Έχεις άδεια χρήσης του δρομολογίου στην προσωπική εφαρμογή; Η φωτογραφία θα διαβαστεί τοπικά, χωρίς αποθήκευση.')){$('routePhoto').value='';return}clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=f;if(f.size>18000000){clearOCR();alert('Η φωτογραφία είναι πολύ μεγάλη.');return}
- $('routeOCRStatus').textContent='Φόρτωση τοπικής αναγνώρισης…';frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts');frame.hidden=true;frame.src='./route-ocr.html?v=520';document.body.appendChild(frame);
+ $('routeOCRStatus').textContent='Φόρτωση τοπικής αναγνώρισης…';frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts');frame.hidden=true;frame.src='./route-ocr.html?v=530';document.body.appendChild(frame);
  ocrTimeout=setTimeout(()=>{clearOCR();$('routeOCRStatus').textContent='Η ανάγνωση δεν ολοκληρώθηκε. Δοκίμασε αντιγραφή κειμένου από Φωτογραφίες ή χειροκίνητη εισαγωγή.'},360000);
 };
 window.addEventListener('message',e=>{if(!frame||e.source!==frame.contentWindow||!e.data?.routeOCR)return;const x=e.data;if(x.type==='ready'&&ocrFile){frame.contentWindow.postMessage({routeOCR:true,type:'read',file:ocrFile,expected:expectedCount()},'*');ocrFile=null}else if(x.type==='stage'){$('routeOCRStatus').textContent='Ανάγνωση '+x.stage+' από '+x.total+'…'}else if(x.type==='progress'){$('routeOCRStatus').textContent='Αναγνώριση · '+Math.round((Number(x.progress)||0)*100)+'%'}else if(x.type==='result'){
@@ -61,9 +67,9 @@ window.addEventListener('message',e=>{if(!frame||e.source!==frame.contentWindow|
  // Keep the most complete reading, then fill only non-conflicting missing row numbers.
  candidates.sort((a,b)=>b.length-a.length);const chosen=new Map(),conflicts=new Set();const canonical=s=>[s.address,s.area,s.eta,s.parcels].join('|').normalize('NFD').replace(/\p{M}/gu,'').toUpperCase().replace(/\s+/g,' ');
  for(const rows of candidates)for(const s of rows){if(s.no<1||expected&&s.no>expected)continue;if(chosen.has(s.no)&&canonical(chosen.get(s.no))!==canonical(s)){conflicts.add(s.no);continue}if(!chosen.has(s.no))chosen.set(s.no,s)}
- const rows=[...chosen.values()].sort((a,b)=>a.no-b.no);$('routeText').value=rows.map(s=>[s.no,s.address,s.area,s.eta,s.parcels].join('; ')).join('\n');
+ const rows=[...chosen.values()].sort((a,b)=>a.no-b.no);if(rows.length)$('routeText').value=rows.map(s=>[s.no,s.address,s.area,s.eta,s.parcels].join('; ')).join('\n');
  const missing=Array.from({length:expected},(_,i)=>i+1).filter(n=>!chosen.has(n));const bestWords=Math.max(0,...(x.passes||[]).map(p=>Number(p.wordCount)||0));
- $('routeOCRStatus').textContent='Αναγνωρίστηκαν '+rows.length+' από '+(expected||'?')+' στάσεις. '+(missing.length?'Λείπουν: '+missing.join(', ')+'. ':'')+(conflicts.size?'Διαφορετικές αναγνώσεις στις στάσεις '+[...conflicts].sort((a,b)=>a-b).join(', ')+'. ':'')+(rows.length?'Έλεγξε τις διευθύνσεις με το πρωτότυπο πριν την εισαγωγή.':'Η ανάγνωση επέστρεψε '+bestWords+' λέξεις, αλλά καμία πλήρη έγκυρη στάση. Χρησιμοποίησε την επικόλληση ελεγμένης λίστας. Δεν αποθηκεύτηκαν λάθος διευθύνσεις.');clearOCR();
+ $('routeOCRStatus').textContent='Αναγνωρίστηκαν '+rows.length+' από '+(expected||'?')+' στάσεις. '+(missing.length?'Λείπουν: '+missing.join(', ')+'. ':'')+(conflicts.size?'Διαφορετικές αναγνώσεις στις στάσεις '+[...conflicts].sort((a,b)=>a-b).join(', ')+'. ':'')+(rows.length?'Έλεγξε τις διευθύνσεις με το πρωτότυπο πριν την εισαγωγή.':'Η ανάγνωση επέστρεψε '+bestWords+' λέξεις, αλλά καμία πλήρη έγκυρη στάση. Δεν πειράχτηκε η λίστα σου. Δοκίμασε πιο κοντινή, ίσια φωτογραφία ή επικόλλησε το ελεγμένο κείμενο.');clearOCR();
  }else if(x.type==='error'){$('routeOCRStatus').textContent=String(x.message||'Αποτυχία αναγνώρισης');clearOCR()}});
 $('routePasteList').onclick=async()=>{
  const field=$('routeText');
