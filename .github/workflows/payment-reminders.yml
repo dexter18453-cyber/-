@@ -1,0 +1,17 @@
+name: Payment reminders
+on:
+  schedule:
+    - cron: '12 6,7,10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: payment-reminder-dispatch
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch due reminders
+        run: curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 15 --max-time 100 -X POST https://to-tameio-mou-sync.onrender.com/push/dispatch
