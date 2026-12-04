@@ -2,7 +2,7 @@
 (()=>{
 const ROUTE_KEY='tameio_route_local_v1',states={pending:'Σε αναμονή',done:'Παραδόθηκε',failed:'Δεν παραδόθηκε',absent:'Απουσία πελάτη'};
 const panel=$('routePage');if(!panel)return;
-let route=null,frame=null,ocrFile=null,ocrTimeout=null;
+let route=null,frame=null,ocrFile=null,ocrTimeout=null,ocrExpected=0;
 function validStop(s){return s&&typeof s.id==='string'&&Number.isInteger(s.no)&&s.no>0&&s.no<=9999&&typeof s.address==='string'&&s.address.length<=180&&typeof s.area==='string'&&s.area.length<=80&&typeof s.eta==='string'&&s.eta.length<=20&&Number.isInteger(s.parcels)&&s.parcels>=0&&s.parcels<=999&&Object.hasOwn(states,s.status)&&validMoney(s.tip)&&(!s.at||Number.isSafeInteger(s.at))}
 function validRoute(x){return x&&typeof x.id==='string'&&validDate(x.date)&&x.date<=today()&&typeof x.number==='string'&&x.number.length<=30&&Array.isArray(x.stops)&&x.stops.length<=500&&x.stops.every(validStop)&&new Set(x.stops.map(s=>s.no)).size===x.stops.length}
 function load(){try{const x=JSON.parse(localStorage.getItem(ROUTE_KEY));return validRoute(x)?x:null}catch{return null}}
@@ -32,7 +32,7 @@ function normalizeRouteTime(value){
  const m=String(value||'').trim().match(/^([01]?\d|2[0-3])\s*[:.]\s*([0-5]\d)$/);
  return m?m[1].padStart(2,'0')+':'+m[2]:''
 }
-function parseRows(raw){
+function parseRows(raw,onDuplicate){
  const rows=[],seen=new Set();
  for(const line of raw.split(/\r?\n/)){
   const clean=line.trim().replace(/[|¦]/g,' ').replace(/\s+/g,' ');if(!clean)continue;
@@ -51,26 +51,73 @@ function parseRows(raw){
    const split=before.match(/^(.+?\d{1,4}[Α-ΩA-Zα-ωa-z]?)\s+([\p{L}][\p{L}\s.'’\-]+)$/u);if(!split)continue;
    address=split[1].trim();area=split[2].trim();
   }
-  if(!no||seen.has(no)||!addressOK(address,area,eta,parcels))continue;seen.add(no);rows.push(newStop(no,address,area,eta,parcels));
+  if(!no||!addressOK(address,area,eta,parcels))continue;if(seen.has(no)){onDuplicate?.(no);continue}seen.add(no);rows.push(newStop(no,address,area,eta,parcels));
  }
  return rows.sort((a,b)=>a.no-b.no).slice(0,500)
 }
 function expectedCount(){const n=Number($('routeExpected').value);return Number.isInteger(n)&&n>0&&n<=500?n:0}
 function completeRows(rows){const n=expectedCount();return n>0&&rows.length===n&&rows.every((s,i)=>s.no===i+1)}
-function clearOCR(){clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=null;$('routePhoto').value=''}
-$('routePhoto').onchange=()=>{const f=$('routePhoto').files[0];if(!f)return;if(!confirm('Έχεις άδεια χρήσης του δρομολογίου στην προσωπική εφαρμογή; Η φωτογραφία θα διαβαστεί τοπικά, χωρίς αποθήκευση.')){$('routePhoto').value='';return}clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=f;if(f.size>18000000){clearOCR();alert('Η φωτογραφία είναι πολύ μεγάλη.');return}
+function corroboratedOCR(passes,expected){
+ if(!Number.isInteger(expected)||expected<1||expected>500||!Array.isArray(passes)||passes.length<2)return null;
+ const chosen=new Map();
+ const canon=s=>JSON.stringify([s.address,s.area].map(v=>v.normalize('NFC').replace(/\s+/g,' ')).concat(s.eta,s.parcels));
+ for(const pass of passes){
+  if(!pass||typeof pass!=='object')continue;
+  const reading=new Map();let duplicate=false;
+  const layout=Array.isArray(pass.rows)?pass.rows.filter(r=>Array.isArray(r)&&r.length===5).map(r=>r.join('; ')).join('\n'):'';
+  // Text and layout from the same recognition pass are one reading, not two.
+  for(const raw of [typeof pass.text==='string'?pass.text:'',layout]){
+   const rows=parseRows(raw,()=>{duplicate=true});
+   if(duplicate)return null;
+   for(const row of rows){
+    if(row.no<1||row.no>expected)return null;
+    const key=canon(row),prev=reading.get(row.no);
+    if(prev&&prev.key!==key)return null;
+    if(!prev)reading.set(row.no,{row,key});
+   }
+  }
+  for(const [no,entry] of reading){
+   const prev=chosen.get(no);
+   if(prev){if(prev.key!==entry.key)return null;prev.count++}
+   else chosen.set(no,{...entry,count:1});
+  }
+ }
+ if(chosen.size!==expected)return null;
+ const rows=[];
+ for(let no=1;no<=expected;no++){
+  const entry=chosen.get(no);if(!entry||entry.count<2)return null;
+  rows.push(entry.row);
+ }
+ return rows;
+}
+function clearOCR(){clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=null;ocrExpected=0;$('routePhoto').value=''}
+$('routePhoto').onchange=()=>{
+ const f=$('routePhoto').files[0];if(!f)return;
+ const expected=expectedCount();
+ if(!expected){clearOCR();$('routeOCRStatus').textContent='Γράψε πρώτα πόσες στάσεις έχει συνολικά το χαρτί και ξαναδιάλεξε τη φωτογραφία.';$('routeExpected').focus();return}
+ if(!confirm('Έχεις άδεια χρήσης του δρομολογίου στην προσωπική εφαρμογή; Η φωτογραφία θα διαβαστεί τοπικά, χωρίς αποθήκευση.')){$('routePhoto').value='';return}
+ clearTimeout(ocrTimeout);if(frame)frame.remove();frame=null;ocrFile=f;ocrExpected=expected;
+ if(f.size>18000000){clearOCR();alert('Η φωτογραφία είναι πολύ μεγάλη.');return}
  $('routeOCRStatus').textContent='Φόρτωση τοπικής αναγνώρισης…';frame=document.createElement('iframe');frame.setAttribute('sandbox','allow-scripts');frame.hidden=true;frame.src='./route-ocr.html?v=530';document.body.appendChild(frame);
- ocrTimeout=setTimeout(()=>{clearOCR();$('routeOCRStatus').textContent='Η ανάγνωση δεν ολοκληρώθηκε. Δοκίμασε αντιγραφή κειμένου από Φωτογραφίες ή χειροκίνητη εισαγωγή.'},360000);
+ ocrTimeout=setTimeout(()=>{clearOCR();$('routeOCRStatus').textContent='Η ανάγνωση δεν ολοκληρώθηκε. Τράβηξε νέα φωτογραφία ή προχώρησε με χειροκίνητη εισαγωγή.'},360000);
 };
-window.addEventListener('message',e=>{if(!frame||e.source!==frame.contentWindow||!e.data?.routeOCR)return;const x=e.data;if(x.type==='ready'&&ocrFile){frame.contentWindow.postMessage({routeOCR:true,type:'read',file:ocrFile,expected:expectedCount()},'*');ocrFile=null}else if(x.type==='stage'){$('routeOCRStatus').textContent='Ανάγνωση '+x.stage+' από '+x.total+'…'}else if(x.type==='progress'){$('routeOCRStatus').textContent='Αναγνώριση · '+Math.round((Number(x.progress)||0)*100)+'%'}else if(x.type==='result'){
- const expected=expectedCount(),candidates=[];for(const p of x.passes||[]){candidates.push(parseRows(String(p.text||'')));if(Array.isArray(p.rows))candidates.push(parseRows(p.rows.map(z=>z.join('; ')).join('\n')))}
- // Keep the most complete reading, then fill only non-conflicting missing row numbers.
- candidates.sort((a,b)=>b.length-a.length);const chosen=new Map(),conflicts=new Set();const canonical=s=>[s.address,s.area,s.eta,s.parcels].join('|').normalize('NFD').replace(/\p{M}/gu,'').toUpperCase().replace(/\s+/g,' ');
- for(const rows of candidates)for(const s of rows){if(s.no<1||expected&&s.no>expected)continue;if(chosen.has(s.no)&&canonical(chosen.get(s.no))!==canonical(s)){conflicts.add(s.no);continue}if(!chosen.has(s.no))chosen.set(s.no,s)}
- const rows=[...chosen.values()].sort((a,b)=>a.no-b.no);if(rows.length)$('routeText').value=rows.map(s=>[s.no,s.address,s.area,s.eta,s.parcels].join('; ')).join('\n');
- const missing=Array.from({length:expected},(_,i)=>i+1).filter(n=>!chosen.has(n));const bestWords=Math.max(0,...(x.passes||[]).map(p=>Number(p.wordCount)||0));
- $('routeOCRStatus').textContent='Αναγνωρίστηκαν '+rows.length+' από '+(expected||'?')+' στάσεις. '+(missing.length?'Λείπουν: '+missing.join(', ')+'. ':'')+(conflicts.size?'Διαφορετικές αναγνώσεις στις στάσεις '+[...conflicts].sort((a,b)=>a-b).join(', ')+'. ':'')+(rows.length?'Έλεγξε τις διευθύνσεις με το πρωτότυπο πριν την εισαγωγή.':'Η ανάγνωση επέστρεψε '+bestWords+' λέξεις, αλλά καμία πλήρη έγκυρη στάση. Δεν πειράχτηκε η λίστα σου. Δοκίμασε πιο κοντινή, ίσια φωτογραφία ή επικόλλησε το ελεγμένο κείμενο.');clearOCR();
- }else if(x.type==='error'){$('routeOCRStatus').textContent=String(x.message||'Αποτυχία αναγνώρισης');clearOCR()}});
+window.addEventListener('message',e=>{
+ if(!frame||e.source!==frame.contentWindow||!e.data?.routeOCR)return;
+ const x=e.data,status=$('routeOCRStatus');
+ if(x.type==='ready'&&ocrFile){frame.contentWindow.postMessage({routeOCR:true,type:'read',file:ocrFile,expected:ocrExpected},'*');ocrFile=null}
+ else if(x.type==='stage')status.textContent='Ανάγνωση '+x.stage+' από '+x.total+'…';
+ else if(x.type==='progress')status.textContent='Αναγνώριση · '+Math.round((Number(x.progress)||0)*100)+'%';
+ else if(x.type==='result'){
+  const field=$('routeText'),rows=ocrExpected===expectedCount()?corroboratedOCR(x.passes,ocrExpected):null;
+  if(!rows)status.textContent='Οι αναγνώσεις δεν συμφώνησαν σε όλες τις στάσεις. Δεν προστέθηκε τίποτα. Τράβηξε νέα φωτογραφία, ίσια, κοντά και χωρίς σκιές.';
+  else if(field.value.trim())status.textContent='Η φωτογραφία διαβάστηκε, αλλά διατηρήθηκε η λίστα που έχεις ήδη. Αν θέλεις να την αντικαταστήσεις, φύλαξε το κείμενό σου, άδειασε το πεδίο και ξαναδιάλεξε τη φωτογραφία.';
+  else{
+   field.value=rows.map(s=>[s.no,s.address,s.area,s.eta,s.parcels].join('; ')).join('\n');
+   status.textContent='Δύο αναγνώσεις συμφώνησαν για κάθε στάση ('+rows.length+'/'+ocrExpected+'). Σύγκρινε τη λίστα με το χαρτί πριν την εισαγωγή.';
+  }
+  clearOCR();
+ }else if(x.type==='error'){status.textContent=String(x.message||'Αποτυχία αναγνώρισης');clearOCR()}
+});
 $('routePasteList').onclick=async()=>{
  const field=$('routeText');
  try{const raw=await navigator.clipboard.readText();if(!raw.trim()||raw.length>100000)throw Error('empty');
