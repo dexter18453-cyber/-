@@ -33,11 +33,13 @@ async function account(req,res){
   return reply(res,200,{wrapped:row.wrapped_key});
  }catch(e){if(db)await db.query('ROLLBACK').catch(()=>{});return reply(res,e.status||503,{error:'unavailable'})}finally{if(db)db.release()}
 }
+const push=require('./push-reminders.cjs')({pool,read,reply,throttle,origin});
 const server=http.createServer(async(req,res)=>{
  const requestOrigin=req.headers.origin;if(requestOrigin&&requestOrigin!==origin)return reply(res,403,{error:'origin'});
  if(requestOrigin===origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Methods','GET, PUT, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');res.setHeader('Access-Control-Max-Age','600')}
  if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
  if(req.url==='/health'&&req.method==='GET'){try{await pool.query('SELECT 1');return reply(res,200,{ok:true})}catch{return reply(res,503,{ok:false})}}
+ if(req.url.startsWith('/push/'))return push(req,res);
  if(req.url==='/account/register'||req.url==='/account/login')return account(req,res);
  if(req.url!=='/vault'||!['GET','PUT'].includes(req.method))return reply(res,404,{error:'not found'});
  const token=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');if(!token)return reply(res,401,{error:'unauthorized'});
