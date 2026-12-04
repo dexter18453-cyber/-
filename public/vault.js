@@ -109,7 +109,7 @@ connect.onclick=async()=>{if(busy||meta||error)return;const root=input.value.tri
  }catch{note('Δεν έγινε σύνδεση. Τα προηγούμενα δεδομένα παραμένουν.')}finally{busy=false;show()}
 };
 copy.onclick=async()=>{if(!meta)return;try{await navigator.clipboard.writeText(meta.key);note('Ο ιδιωτικός κωδικός αντιγράφηκε. Φύλαξέ τον με ασφάλεια.')}catch{prompt('Ιδιωτικός κωδικός σύνδεσης — φύλαξέ τον, μην τον κοινοποιείς:',meta.key)}};
-disconnect.onclick=()=>{if(busy||!meta)return;if(!confirm('Να αποσυνδεθεί αυτή η συσκευή; Κράτησε τον ιδιωτικό κωδικό. Τα τοπικά και online δεδομένα δεν διαγράφονται.'))return;localStorage.setItem(SIGNOUT,'1');localStorage.removeItem(META);backupSession(null);meta=null;conflict=null;show();note('Τοπική αποθήκευση · όχι online')};if($('accountLogout'))$('accountLogout').onclick=disconnect.onclick;
+disconnect.onclick=()=>{if(busy||!meta)return;if(!confirm('Να αποσυνδεθεί αυτή η συσκευή; Κράτησε τον ιδιωτικό κωδικό. Τα τοπικά και online δεδομένα δεν διαγράφονται.'))return;window.tameioPushLogout?.();localStorage.setItem(SIGNOUT,'1');localStorage.removeItem(META);backupSession(null);meta=null;conflict=null;show();note('Τοπική αποθήκευση · όχι online')};if($('accountLogout'))$('accountLogout').onclick=disconnect.onclick;
 pull.onclick=async()=>{if(busy||!meta||!conflict)return;if(!confirm('Να φορτωθεί το online αντίγραφο; Οι τοπικές αλλαγές θα φυλαχθούν σε αντίγραφο, αλλά δεν θα συνδυαστούν αυτόματα.'))return;busy=true;show();try{const c=conflict;restore(c.next);putMeta({...meta,version:c.remote.version,base:await fp(snapshot())});conflict=null;note('Online · συγχρονισμένο')}catch{note('Δεν έγινε επαναφορά.')}finally{busy=false;show()}};
 
 // Email is an unverified login identifier. The password is never sent to the server.
