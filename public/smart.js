@@ -20,7 +20,7 @@ function budgetMath(st,d=today()){
  const missing=homeKeys.filter(k=>z.budgets[k]===null);
  return{z,spent,remaining,household,reserved,monthlyPlan,due,cash,days,p,missing,debtPaid,debtLeft:z.debt===null?null:Math.max(0,z.debt-debtPaid),safe:Math.max(0,Math.floor((cash-reserved)/days)),monthly,homeDue,loanDue,otherDue};
 }
-function setTheme(){const t=smart().theme;document.documentElement.dataset.theme=t;const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=t==='dark'?'#0b101b':t==='light'?'#f5f7fb':matchMedia('(prefers-color-scheme: dark)').matches?'#0b101b':'#f5f7fb'}
+function setTheme(){const t=smart().theme;document.documentElement.dataset.theme=t;const meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=t==='light'?'#f8f2e7':'#091426'}
 function renderSmart(){
  if(!$('smartSummary'))return;
  const v=budgetMath(state),z=v.z,known=state.settings.openingConfirmed&&!v.missing.length;
