@@ -145,5 +145,6 @@ $('copyBackup').onclick=async()=>{const raw=JSON.stringify(state);try{await navi
 $('mergeBackup').onclick=()=>{try{transfer($('pasteBackup').value.trim())}catch(e){alert('Δεν έγινε μεταφορά: '+e.message)}};
 $('import').onchange=async ev=>{try{const f=ev.target.files[0];if(!f)return;if(f.size>5000000)throw Error('Πολύ μεγάλο αρχείο.');transfer(await f.text())}catch(e){alert('Δεν έγινε μεταφορά: '+e.message)}finally{ev.target.value=''}};
 $('month').value=today().slice(0,7);$('month').onchange=render;$('historyMonth').onchange=renderHistory;$('filter').onchange=renderHistory;$('billDate').value=today();settingsFill();formKind('income');render();go('home');
+window.dispatchEvent(new Event('tameio:ready'));
 let lastRenderedDay=today();setInterval(()=>{if(today()!==lastRenderedDay){lastRenderedDay=today();render()}},30000);
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
