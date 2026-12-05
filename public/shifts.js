@@ -37,7 +37,7 @@ function finishShift(s,end,start=s.start){
  state.shifts=rows;
  // A completed scheduled Plasio shift confirms work, never cash receipt; no duplicate wage.
  if(s.end===null&&next.source==='Πλαίσιο'&&scheduled(d)&&rate(d)>0&&!workEntry(d))state.entries.push(workRecord(d));
- save();if(!error){toast('Καταχωρίστηκε η βάρδια · '+duration(end-start));if(s.end===null)askDayTips(next.source,d);return true}return false
+ save();if(!error){toast('Καταχωρίστηκε η βάρδια · '+duration(end-start));if(s.end===null){askDayTips(next.source,d);if(next.source==='Πλαίσιο'&&cycle(d)[1]<=plus(d,1))go('payPage')}return true}return false
 }
 function shiftInit(){
  if(!$('shiftClock'))return;$('shiftSource').innerHTML=sources.map(s=>'<option>'+esc(s)+'</option>').join('');$('shiftMonth').value=today().slice(0,7);$('shiftMonth').onchange=renderShifts;
