@@ -59,6 +59,42 @@ function go(id){if(!document.getElementById(id)||!document.getElementById(id).ma
 function billLeft(b){return Math.max(0,b.amount-sum(state.entries.filter(e=>e.kind==='expense'&&e.billId===b.id),e=>e.amount))}
 function workEntry(d){return state.entries.find(e=>e.kind==='income'&&e.source==='Πλαίσιο'&&e.date===d&&e.amount>0)}
 function scheduled(d){return d>=state.settings.start&&(state.settings.sunday||new Date(d+'T12:00:00').getDay()!==0)&&!(Array.isArray(state.settings.daysOff)&&state.settings.daysOff.includes(d))}
+function plannedOffChange(st,from,to,remove,now=today()){
+ if(!validDate(from)||!validDate(to)||from<now||to<from||Date.parse(to)-Date.parse(from)>365*86400000)throw Error('Επίλεξε έγκυρες ημερομηνίες από σήμερα και μετά, έως ένα έτος.');
+ const off=new Set(Array.isArray(st.settings.daysOff)?st.settings.daysOff:[]);let changed=0,skipped=0;
+ for(let d=from,i=0;d<=to&&i<366;d=plus(d,1),i++){
+  if(remove){if(off.delete(d))changed++;continue}
+  if(st.entries.some(e=>e.kind==='income'&&e.source==='Πλαίσιο'&&e.date===d&&e.amount>0)||(st.shifts||[]).some(x=>x.source==='Πλαίσιο'&&dateString(new Date(x.start))===d)){skipped++;continue}
+  if(d<st.settings.start||(!st.settings.sunday&&new Date(d+'T12:00:00').getDay()===0))continue;
+  if(!off.has(d)){off.add(d);changed++}
+ }
+ return {daysOff:[...off].sort(),changed,skipped};
+}
+function plannedMonthForecast(month){
+ const first=month+'-01';if(!validDate(first))return null;
+ const end=plus(plus(month+'-28',4).slice(0,7)+'-01',-1);let amount=0,days=0,confirmed=0;const off=[];
+ for(let d=first,i=0;d<=end&&i<31;d=plus(d,1),i++){
+  const e=workEntry(d);if(e){days++;amount+=wageNet(e);confirmed+=wageNet(e)}
+  else if(scheduled(d)&&rate(d)>0){days++;amount+=rate(d)}
+  else if(Array.isArray(state.settings.daysOff)&&state.settings.daysOff.includes(d))off.push(d);
+ }
+ return {amount,days,confirmed,off};
+}
+function renderPlannedDaysOff(){
+ const month=$('plannedOffMonth');if(!month)return;if(!month.value)month.value=today().slice(0,7);
+ const min=today();$('plannedOffFrom').min=min;$('plannedOffTo').min=min;
+ $('plannedOffHoliday').hidden=!(min.slice(5,7)==='12'&&min.slice(8)<='24');
+ const p=plannedMonthForecast(month.value);if(!p){$('plannedOffSummary').textContent='Επίλεξε μήνα.';$('plannedOffDates').textContent='';return}
+ $('plannedOffSummary').innerHTML='<div><small>Προβλεπόμενες αποδοχές</small><b>'+money(p.amount)+'</b></div><div><small>Ημέρες εργασίας</small><b>'+p.days+'</b></div><div><small>Καταχωρισμένα μεροκάματα</small><b>'+money(p.confirmed)+'</b></div><div><small>Πρόσθετα ρεπό</small><b>'+p.off.length+'</b></div>';
+ $('plannedOffDates').textContent=p.off.length?'Προγραμματισμένα ρεπό: '+p.off.map(prettyDate).join(', '):'Δεν υπάρχουν πρόσθετα ρεπό στον επιλεγμένο μήνα.';
+}
+function applyPlannedDaysOff(remove){
+ const status=$('plannedOffStatus');if(error){status.textContent=error;return}
+ const from=$('plannedOffFrom').value,to=$('plannedOffTo').value||from;
+ try{const p=plannedOffChange(state,from,to,remove);if(p.changed){state.settings={...state.settings,daysOff:p.daysOff};$('plannedOffMonth').value=from.slice(0,7);save()}
+ status.textContent=(error?error:p.changed?(remove?'Αφαιρέθηκαν ':'Προστέθηκαν ')+p.changed+' ρεπό.':'Δεν χρειάστηκε αλλαγή.')+(p.skipped?' Παραλείφθηκαν '+p.skipped+' ημέρες με πραγματική εργασία.':'');
+ }catch(e){status.textContent=e.message}
+}
 function rate(d){return d===state.settings.start?state.settings.firstAmount:state.settings.daily}
 function fixedPayday(d,day=15){const n=Number(d.slice(8));return n===1?d:n<=day?d.slice(0,7)+'-'+day:plus(d.slice(0,7)+'-28',4).slice(0,7)+'-01'}
 function legacyCycle(d,s){let a=s.start,b=s.payDay;for(let i=0;d>b&&i<10000;i++){a=plus(b,1);b=plus(b,15)}return [a,b]}
@@ -106,7 +142,7 @@ if($('autoToday'))$('autoToday').innerHTML='<div class="grid"><div><small>Σήμ
 if($('confirmDays')){$('confirmDays').hidden=!missing.length;$('confirmDays').textContent='✓ Δούλεψα όλες τις '+missing.length+' ημέρες · '+money(planned)}
 if($('dayOff')){$('dayOff').hidden=!state.settings.daily||!!workEntry(d);$('dayOff').textContent=(state.settings.daysOff||[]).includes(d)?'Επαναφορά σημερινής εργασίας':'Δεν εργάστηκα σήμερα'}
 if($('todayDate'))$('todayDate').textContent=new Intl.DateTimeFormat('el-GR',{weekday:'long',day:'numeric',month:'long'}).format(new Date());
-renderHistory();renderBills();renderTips();renderPayroll();if(typeof window.renderSmart==='function')window.renderSmart();if(typeof window.renderShifts==='function')window.renderShifts()}
+renderHistory();renderBills();renderTips();renderPayroll();renderPlannedDaysOff();if(typeof window.renderSmart==='function')window.renderSmart();if(typeof window.renderShifts==='function')window.renderShifts()}
 function renderHistory(){const f=$('filter').value,m=$('historyMonth').value,es=state.entries.filter(e=>(!m||e.date.startsWith(m))&&(f==='all'||e.kind===f||f==='pending'&&e.kind==='income'&&pending(e)>0)).sort((a,b)=>b.date.localeCompare(a.date));$('entries').innerHTML=es.map(e=>'<div class="row"><div><b>'+esc(e.source)+'</b><b>'+money(e.kind==='expense'?-e.amount:net(e))+'</b></div><small>'+e.date+' · '+esc(e.note||'')+(e.kind==='expense'?' · '+(e.wallet==='tips'?'Πορτοφόλι tips':'Κύριο ταμείο'):'')+'</small>'+(e.kind==='income'?'<small>Tips '+money(e.tip||0)+' · κρατήσεις '+money(e.deduction||0)+' · εισπράχθηκαν '+money(received(e))+' · αναμονή '+money(pending(e))+'</small>':'')+(e.kind==='income'&&pending(e)>0?'<button data-receive="'+esc(e.id)+'">Είσπραξη</button>':'')+(!e.billId&&e.debtPrincipal===undefined&&(e.kind==='expense'||receipts(e).length===0)?'<button data-edit="'+esc(e.id)+'">Επεξεργασία</button>':'')+'<button class="danger" data-delete="'+esc(e.id)+'">Διαγραφή</button></div>').join('')||'<p>Δεν υπάρχουν κινήσεις.</p>'}
 function renderBills(){$('billTotal').textContent='Εκκρεμούν '+money(sum(state.bills,billLeft));$('billList').innerHTML=state.bills.map(b=>'<div class="row"><div><b>'+esc(b.name)+'</b><b>'+money(billLeft(b))+'</b></div><small>Προθεσμία '+b.date+' · αρχικό '+money(b.amount)+'</small>'+(billLeft(b)>0?'<button data-billpay="'+esc(b.id)+'">Πληρωμή</button>':'')+'<button class="danger" data-billdelete="'+esc(b.id)+'">Αφαίρεση</button></div>').join('')||'<p>Δεν υπάρχουν υποχρεώσεις.</p>';$('refs').innerHTML=state.references.length?'<h3>Ποσά προς επιβεβαίωση</h3>'+state.references.map((r,i)=>'<div class="row"><div><b>'+esc(r.name)+'</b><b>'+money(r.amount)+'</b></div><small>'+esc(r.note||'')+'</small><button data-ref="'+i+'">Προσθήκη εφόσον ισχύει</button></div>').join(''):''}
 function addWork(d){if(!validDate(d)||d>today()||!scheduled(d)||workEntry(d))return;const amount=rate(d);if(!amount){go('settings');toast('Ρύθμισε το μεροκάματο ή εισήγαγε το προσωπικό JSON');return}state.entries.push({id:uid(),kind:'income',source:'Πλαίσιο',date:d,amount,tip:0,deduction:0,hours:0,status:'pending',paidDate:'',expectedDate:cycle(d)[1],note:'Μεροκάματο'});save();toast('Καταχωρίστηκε')}
@@ -123,6 +159,7 @@ function settingsFill(){for(const k of ['daily','firstAmount','goal','opening'])
 $('settingsForm').onsubmit=ev=>{ev.preventDefault();const s={...state.settings};for(const k of ['daily','firstAmount','goal','opening'])s[k]=cents($(k).value);for(const k of ['start','payDay'])s[k]=$(k).value;for(const k of ['sunday','openingConfirmed'])s[k]=$(k).checked;s.fleetRate=Number($('fleetRate').value);if(!valid({...state,settings:s})){alert('Έλεγξε τις ρυθμίσεις');return}state.settings=s;save();toast('Οι ρυθμίσεις αποθηκεύτηκαν')};
 $('paidToday').onclick=()=>{const d=today(),old=workEntry(d),a=old?wagePending(old):rate(d);if(!scheduled(d)||a<=0)return;if(!confirm('Εισέπραξες σήμερα '+money(a)+' από το Πλαίσιο;'))return;if(!old)addWork(d);const e=workEntry(d);if(e&&wagePending(e)>0){record(e,wagePending(e),d);save();toast('Το μεροκάματο εισπράχθηκε')}};$('work').onclick=()=>addWork(today());if($('wageTodayBtn'))$('wageTodayBtn').onclick=()=>addWork(today());if($('undoWageReceipt'))$('undoWageReceipt').onclick=undoTodayWage;
 if($('confirmDays'))$('confirmDays').onclick=()=>{const days=missingThrough(today());if(!days.length)return;if(!confirm('Επιβεβαιώνεις ότι δούλεψες όλες τις '+days.length+' προγραμματισμένες ημέρες;'))return;days.forEach(d=>state.entries.push(workRecord(d)));save();toast('Καταχωρίστηκαν όλα τα μεροκάματα')};
+$('plannedOffAdd').onclick=()=>applyPlannedDaysOff(false);$('plannedOffRemove').onclick=()=>applyPlannedDaysOff(true);$('plannedOffMonth').onchange=renderPlannedDaysOff;$('plannedOffHoliday').onclick=()=>{const year=today().slice(0,4);$('plannedOffFrom').value=year+'-12-24';$('plannedOffTo').value=year+'-12-26';$('plannedOffStatus').textContent='Πάτησε Καταχώριση ρεπό για αποθήκευση.';};
 if($('dayOff'))$('dayOff').onclick=()=>{const d=today();if(workEntry(d))return;const off=new Set(Array.isArray(state.settings.daysOff)?state.settings.daysOff:[]);if(off.has(d))off.delete(d);else if(scheduled(d))off.add(d);else return;state.settings.daysOff=[...off];save();toast('Το πρόγραμμα ενημερώθηκε')};
 if($('pasteAuto'))$('pasteAuto').onclick=async()=>{try{const raw=await navigator.clipboard.readText();transfer(raw.trim())}catch(e){$('pasteBackup').focus();toast('Επίλεξε Επικόλληση στο πεδίο αντιγράφου')}};$('newEntry').onclick=()=>newForm();$('tipQuick').onclick=()=>newForm('income','Πλαίσιο',true);$('tipsAdd').onclick=()=>newForm('income','Πλαίσιο',true);$('tipsClosePeriod').onclick=()=>go('payPage');$('payrollConfirm').onclick=confirmPayroll;$('payrollCsv').onclick=()=>{const p=payrollRange(state);exportPayroll(p.start,p.end)};$('tipsExportPeriod').onclick=exportTipsPeriod;$('expenseQuick').onclick=()=>newForm('expense');if($('tipSpendQuick'))$('tipSpendQuick').onclick=()=>newForm('expense','Προσωπικά',false,'tips');
 $('fixedPaySchedule').onclick=()=>{if(error)return alert(error);if(state.settings.payMode==='fixed16')return;const next=fixedPayPlan(state,today());if(!valid(next))return alert('Έλεγξε πρώτα τις ρυθμίσεις εργασίας.');if(!confirm('Διατήρηση της υπάρχουσας πληρωμής στις '+prettyDate(plus(next.settings.paySwitchStart,-1))+' και στη συνέχεια κάθε 1η και 16η; Πρώτη νέα ημερομηνία: '+prettyDate(next.settings.payFirstFixed)+'. Αλλάζουν μόνο το πρόγραμμα και οι αυτόματες ημερομηνίες αναμονής, όχι οι αμοιβές ή οι πραγματικές εισπράξεις.'))return;try{localStorage.setItem(KEY+'_before_pay_schedule',JSON.stringify(state))}catch{return alert('Δεν δημιουργήθηκε αντίγραφο. Η αλλαγή ακυρώθηκε.')}state=next;save();if(!error)toast('Νέο πρόγραμμα αποθηκεύτηκε')};
