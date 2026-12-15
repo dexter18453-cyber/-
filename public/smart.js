@@ -10,7 +10,7 @@ function budgetMath(st,d=today()){
  const remaining=Object.fromEntries(homeKeys.map(k=>[k,Math.max(0,(z.budgets[k]??0)-spent[k])]));
  // Legacy combined utility category is subtracted from combined remaining budget exactly once.
  const household=Math.max(0,sum(homeKeys.filter(k=>k!=='loanMonthly'),k=>remaining[k])-Math.min(spent.utility,remaining.power+remaining.water));
- const [,p]=cycle(d),days=Math.max(1,Math.round((Date.parse(p)-Date.parse(d))/86400000));
+ const p=paymentDate(d),days=Math.max(1,Math.round((Date.parse(p)-Date.parse(d))/86400000));
  const due=st.bills.filter(b=>b.date<=p&&billLeft(b)>0),homeDue=sum(due.filter(b=>['rent','power','water','utility','market','other'].includes(cat({source:'',note:b.name}))),billLeft),loanDue=sum(due.filter(b=>cat({source:'',note:b.name})==='loanMonthly'),billLeft),otherDue=sum(due.filter(b=>!['rent','power','water','utility','market','other','loanMonthly'].includes(cat({source:'',note:b.name}))),billLeft);
  // Only confirmed dated obligations count as payable before the next payday.
  const reserved=sum(due,billLeft);

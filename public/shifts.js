@@ -37,7 +37,7 @@ function finishShift(s,end,start=s.start){
  state.shifts=rows;
  // A completed scheduled Plasio shift confirms work, never cash receipt; no duplicate wage.
  if(s.end===null&&next.source==='Πλαίσιο'&&scheduled(d)&&rate(d)>0&&!workEntry(d))state.entries.push(workRecord(d));
- save();if(!error){toast('Καταχωρίστηκε η βάρδια · '+duration(end-start));if(s.end===null){askDayTips(next.source,d);if(next.source==='Πλαίσιο'&&cycle(d)[1]<=plus(d,1))go('payPage')}return true}return false
+ save();if(!error){toast('Καταχωρίστηκε η βάρδια · '+duration(end-start));if(s.end===null){askDayTips(next.source,d);if(next.source==='Πλαίσιο'&&paymentDate(d)<=plus(d,1))go('payPage')}return true}return false
 }
 function shiftInit(){
  if(!$('shiftClock'))return;$('shiftSource').innerHTML=sources.map(s=>'<option>'+esc(s)+'</option>').join('');$('shiftMonth').value=today().slice(0,7);$('shiftMonth').onchange=renderShifts;
@@ -49,6 +49,7 @@ function shiftInit(){
  $('shiftEditForm').onsubmit=e=>{e.preventDefault();const s=shiftRows().find(x=>x.id===$('shiftEditId').value);if(!s)return;if(finishShift(s,new Date($('shiftEditEnd').value).getTime(),new Date($('shiftEditStart').value).getTime()))$('shiftEditor').hidden=true};
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.dayTips&&sources.includes(b.dataset.tipSource)&&validDate(b.dataset.dayTips)&&b.dataset.dayTips<=today()){askDayTips(b.dataset.tipSource,b.dataset.dayTips);return}const id=b.dataset.shiftEdit||b.dataset.shiftDelete;if(!id)return;const s=shiftRows().find(x=>x.id===id);if(!s||s.end===null)return;if(b.dataset.shiftEdit)openShiftEditor(s);else if(confirm('Διαγραφή της καταγραφής ωρών; Το μεροκάματο και οι εισπράξεις δεν αλλάζουν.'))storeShift(shiftRows().filter(x=>x.id!==id))});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();renderShifts()}});
+ try{const q=new URLSearchParams(location.search),raw=q.get('startShiftAt');if(raw){const start=new Date(raw).getTime();if(Number.isFinite(start)&&start<=Date.now()&&Date.now()-start<86400000&&!activeShift()&&!overlaps(start,Infinity,null)&&storeShift([...shiftRows(),{id:uid(),source:'Πλαίσιο',start,end:null}]))setTimeout(()=>toast('Το χρονόμετρο άνοιξε από τις '+clock(start)),300);q.delete('startShiftAt');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''))}}catch{}
  setInterval(updateShiftClock,1000);render();renderShifts();
 }
 window.renderShifts=renderShifts;
