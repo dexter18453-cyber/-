@@ -31,7 +31,7 @@ function renderDayReports(m){
 }
 function renderShifts(){if(!$('shiftClock'))return;updateShiftClock();const m=$('shiftMonth').value||today().slice(0,7),rows=shiftRows().filter(s=>shiftDate(s).startsWith(m)).sort((a,b)=>b.start-a.start),done=rows.filter(s=>s.end!==null);$('shiftTotals').textContent=duration(sum(done,s=>shiftMs(s)))+' · '+new Set(done.map(shiftDate)).size+' ημέρες εργασίας';$('shiftHistory').innerHTML=rows.map(s=>'<div class="row"><div><b>'+esc(s.source)+' · '+prettyDate(shiftDate(s))+'</b><b>'+duration(shiftMs(s))+'</b></div><small>'+clock(s.start)+' – '+(s.end===null?'Σε εξέλιξη':(shiftDate(s)!==dateString(new Date(s.end))?prettyDate(dateString(new Date(s.end)))+' ':'')+clock(s.end))+'</small>'+(s.end!==null?'<button data-shift-edit="'+esc(s.id)+'">Διόρθωση ωρών</button><button class="danger" data-shift-delete="'+esc(s.id)+'">Διαγραφή βάρδιας</button>':'')+'</div>').join('')||'<p>Δεν υπάρχουν βάρδιες αυτόν τον μήνα.</p>';renderDayReports(m)}
 function finishShift(s,end,start=s.start){
- if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<=start||end>Date.now()+1000||end-start>86400000||overlaps(start,end,s.id)){alert('Έλεγξε τις ώρες: η λήξη πρέπει να είναι μετά την έναρξη, έως 24 ώρες, χωρίς επικάλυψη άλλης βάρδιας.');return false}
+ if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<=start||end>Date.now()+1000||overlaps(start,end,s.id)){alert('Έλεγξε τις ώρες: η λήξη πρέπει να είναι μετά την έναρξη και να μην επικαλύπτεται με άλλη βάρδια.');return false}
  const next={...s,start,end},d=shiftDate(next),rows=shiftRows().map(x=>x.id===s.id?next:x);
  if(error||!valid({...state,shifts:rows})){alert('Δεν αποθηκεύτηκε η βάρδια.');return false}
  state.shifts=rows;
@@ -42,14 +42,14 @@ function finishShift(s,end,start=s.start){
 function shiftInit(){
  if(!$('shiftClock'))return;$('shiftSource').innerHTML=sources.map(s=>'<option>'+esc(s)+'</option>').join('');$('shiftMonth').value=today().slice(0,7);$('shiftMonth').onchange=renderShifts;
  $('shiftStart').onclick=()=>{if(activeShift())return;const start=Date.now();if(overlaps(start,Infinity,null)){alert('Υπάρχει άλλη βάρδια.');return}if(storeShift([...shiftRows(),{id:uid(),source:$('shiftSource').value,start,end:null}]))toast('Η έναρξη καταγράφηκε')};
- $('shiftEnd').onclick=()=>{const s=activeShift();if(!s)return;const end=Date.now();if(end-s.start>86400000){openShiftEditor(s);alert('Η βάρδια ξεπερνά τις 24 ώρες. Δήλωσε την πραγματική ώρα λήξης.');return}finishShift(s,end)};
+ $('shiftEnd').onclick=()=>{const s=activeShift();if(!s)return;const end=Date.now();finishShift(s,end)};
  function openShiftEditor(s){$('shiftEditId').value=s.id;$('shiftEditStart').value=localInput(s.start);$('shiftEditEnd').value=localInput(s.end??Date.now());$('shiftEditor').hidden=false;$('shiftEditor').scrollIntoView({block:'nearest'})}
  $('shiftFix').onclick=()=>{const s=activeShift();if(s)openShiftEditor(s)};
  $('shiftCancel').onclick=()=>$('shiftEditor').hidden=true;
  $('shiftEditForm').onsubmit=e=>{e.preventDefault();const s=shiftRows().find(x=>x.id===$('shiftEditId').value);if(!s)return;if(finishShift(s,new Date($('shiftEditEnd').value).getTime(),new Date($('shiftEditStart').value).getTime()))$('shiftEditor').hidden=true};
  document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.dayTips&&sources.includes(b.dataset.tipSource)&&validDate(b.dataset.dayTips)&&b.dataset.dayTips<=today()){askDayTips(b.dataset.tipSource,b.dataset.dayTips);return}const id=b.dataset.shiftEdit||b.dataset.shiftDelete;if(!id)return;const s=shiftRows().find(x=>x.id===id);if(!s||s.end===null)return;if(b.dataset.shiftEdit)openShiftEditor(s);else if(confirm('Διαγραφή της καταγραφής ωρών; Το μεροκάματο και οι εισπράξεις δεν αλλάζουν.'))storeShift(shiftRows().filter(x=>x.id!==id))});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();renderShifts()}});
- try{const q=new URLSearchParams(location.search),raw=q.get('startShiftAt');if(raw){const start=new Date(raw).getTime();if(Number.isFinite(start)&&start<=Date.now()&&Date.now()-start<86400000&&!activeShift()&&!overlaps(start,Infinity,null)&&storeShift([...shiftRows(),{id:uid(),source:'Πλαίσιο',start,end:null}]))setTimeout(()=>toast('Το χρονόμετρο άνοιξε από τις '+clock(start)),300);q.delete('startShiftAt');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''))}}catch{}
+ try{const q=new URLSearchParams(location.search),raw=q.get('startShiftAt');if(raw){const start=new Date(raw).getTime();if(Number.isFinite(start)&&start<=Date.now()&&start<Date.now()&&!activeShift()&&!overlaps(start,Infinity,null)&&storeShift([...shiftRows(),{id:uid(),source:'Πλαίσιο',start,end:null}]))setTimeout(()=>toast('Το χρονόμετρο άνοιξε από τις '+clock(start)),300);q.delete('startShiftAt');history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''))}}catch{}
  setInterval(updateShiftClock,1000);render();renderShifts();
 }
 window.renderShifts=renderShifts;
