@@ -1,10 +1,11 @@
 'use strict';
-/* Χρέη 3 μηνών: μικρή κάρτα στην Αρχική και στις Οφειλές. Ξεχωριστή καταγραφή (data.debtBoard) στο ίδιο αποθηκευμένο/συγχρονισμένο Ταμείο. Η πληρωμή μειώνει μόνο το υπόλοιπο: δεν δημιουργεί έξοδο, έσοδο ή Υποχρέωση, ώστε τα 750 € να μην διπλομετριούνται. */
+/* Χρέη 3 μηνών: μικρή κάρτα στην Αρχική και στις Οφειλές. Ξεχωριστή καταγραφή (state.debtBoard) στο ίδιο αποθηκευμένο/συγχρονισμένο Ταμείο. Η πληρωμή μειώνει μόνο το υπόλοιπο: δεν δημιουργεί έξοδο, έσοδο ή Υποχρέωση, ώστε τα 750 € να μην διπλομετριούνται. Τα ποσά εδώ είναι σε ευρώ (όχι λεπτά). */
 (function(){
 const PEOPLE=[{id:'mother',name:'Μαμά',total:150},{id:'dionysis',name:'κ. Διονύσης',total:600}];
 const MONTHS=3;
 const round=v=>Math.round(Number(v||0)*100)/100;
-const money=v=>(typeof euro==='function'?euro(v):round(v).toFixed(2).replace('.',',')+' €');
+const fmt=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
+const money=v=>fmt.format(round(v));
 const todayISO=()=>(typeof today==='function'?today():new Date().toISOString().slice(0,10));
 const escHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function seed(){return{version:1,months:MONTHS,started:todayISO(),items:PEOPLE.map(p=>({id:p.id,name:p.name,total:p.total,paid:0})),payments:[]};}
@@ -14,11 +15,11 @@ const items=PEOPLE.map(p=>{const f=b.items.find(x=>x&&x.id===p.id)||{};return{id
 const payments=Array.isArray(b.payments)?b.payments.filter(x=>x&&PEOPLE.some(p=>p.id===x.personId)&&Number(x.amount)>0).map(x=>({id:String(x.id||''),personId:x.personId,amount:round(x.amount),date:String(x.date||'')})):[];
 return{version:1,months:MONTHS,started:/^\d{4}-\d{2}-\d{2}$/.test(b.started||'')?b.started:todayISO(),items,payments};
 }
-function ensure(){const n=normalize(data.debtBoard);data.debtBoard=n||seed();return data.debtBoard;}
+function ensure(){const n=normalize(state.debtBoard);state.debtBoard=n||seed();return state.debtBoard;}
 function totals(b){const total=round(b.items.reduce((s,x)=>s+x.total,0));const paid=round(b.items.reduce((s,x)=>s+x.paid,0));return{total,paid,left:round(total-paid)};}
 function dueText(b){const d=new Date(b.started+'T12:00:00');if(isNaN(d))return'';d.setMonth(d.getMonth()+MONTHS);return d.toLocaleDateString('el-GR');}
 if(typeof valid==='function'){const oldValid=valid;valid=function(x){return oldValid(x)&&(!x||x.debtBoard===undefined||!!normalize(x.debtBoard));};}
-if(typeof mergedBackup==='function'){const oldMerge=mergedBackup;mergedBackup=function(a,b){const r=oldMerge(a,b);const x=normalize(a&&a.debtBoard);const y=normalize(b&&b.debtBoard);if(x&&y){const byId=new Map();[...x.payments,...y.payments].forEach(p=>byId.set(p.id||(p.personId+p.date+p.amount),p));const payments=[...byId.values()];if(payments.length){const base={...x,payments};base.items=PEOPLE.map(p=>({id:p.id,name:p.name,total:p.total,paid:Math.min(p.total,round(payments.filter(q=>q.personId===p.id).reduce((s,q)=>s+q.amount,0)))}));r.debtBoard=base;}else r.debtBoard=totals(y).paid>totals(x).paid?y:x;}else r.debtBoard=x||y||seed();return r;};}
+if(typeof mergedBackup==='function'){const oldMerge=mergedBackup;mergedBackup=function(a,b){const r=oldMerge(a,b);const x=normalize(a&&a.debtBoard);const y=normalize(b&&b.debtBoard);let board;if(x&&y){const byId=new Map();[...x.payments,...y.payments].forEach(p=>byId.set(p.id||(p.personId+p.date+p.amount),p));const payments=[...byId.values()];if(payments.length){board={...x,payments};board.items=PEOPLE.map(p=>({id:p.id,name:p.name,total:p.total,paid:Math.min(p.total,round(payments.filter(q=>q.personId===p.id).reduce((s,q)=>s+q.amount,0)))}));}else board=totals(y).paid>totals(x).paid?y:x;}else board=x||y||seed();if(r&&r.next)r.next.debtBoard=board;return r;};}
 let openForm=false;
 function style(){if(document.getElementById('debtBoardStyle'))return;const s=document.createElement('style');s.id='debtBoardStyle';s.textContent='.debt-board{margin:14px 0}.debt-board-head{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;background:none;border:0;padding:0;text-align:left;cursor:pointer;color:inherit;font:inherit}.debt-board-head strong{font-size:1.05rem}.debt-board-head small{display:block;opacity:.75;margin-top:2px}.debt-board-left{text-align:right}.debt-board-left strong{font-size:1.45rem}.debt-board-rows{display:grid;gap:6px;margin:12px 0 8px}.debt-board-rows>div{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.debt-board-rows small{opacity:.75}.debt-board-bar{height:8px;border-radius:99px;background:rgba(127,127,127,.25);overflow:hidden}.debt-board-bar i{display:block;height:100%;background:#c0392b;border-radius:99px}.debt-board-note{margin:8px 0 0;font-size:.86rem;opacity:.85}.debt-board-form{display:grid;gap:10px;margin-top:12px}.debt-board-form label{display:grid;gap:4px;font-size:.9rem}';document.head.appendChild(s);}
 function cardHTML(b){
@@ -38,7 +39,7 @@ cards.filter(Boolean).forEach(el=>{el.innerHTML=cardHTML(b);});
 }
 document.addEventListener('click',e=>{
 if(e.target.closest('[data-debt-toggle]')){openForm=!openForm;draw();return;}
-if(e.target.closest('[data-debt-undo]')){const b=ensure();const last=b.payments.pop();if(!last)return;const item=b.items.find(x=>x.id===last.personId);if(item)item.paid=round(Math.max(0,item.paid-last.amount));save();render();}
+if(e.target.closest('[data-debt-undo]')){const b=ensure();const last=b.payments.pop();if(!last)return;const item=b.items.find(x=>x.id===last.personId);if(item)item.paid=round(Math.max(0,item.paid-last.amount));save();}
 });
 document.addEventListener('submit',e=>{
 const f=e.target.closest('[data-debt-form]');if(!f)return;e.preventDefault();
@@ -48,7 +49,7 @@ const left=round(item.total-item.paid);
 if(amount>left){alert('Το ποσό είναι μεγαλύτερο από το υπόλοιπο για '+item.name+' ('+money(left)+').');return;}
 item.paid=round(item.paid+amount);
 b.payments.push({id:'debt-'+Date.now().toString(36),personId:item.id,amount,date:todayISO()});
-openForm=false;save();render();
+openForm=false;save();
 });
 if(typeof render==='function'){const oldRender=render;render=function(){const r=oldRender.apply(this,arguments);try{draw();}catch(err){console.warn('debt-board',err);}return r;};}
 ensure();draw();
