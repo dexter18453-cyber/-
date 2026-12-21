@@ -36,3 +36,5 @@ navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='payme
 if(new URLSearchParams(location.search).has('paymentReminder'))go('bills');
 $('pushDate').value=today();paint();init();
 })();
+/* Έκδοση 5.41: φόρτωση κάρτας Χρέη 3 μηνών (με προστασία διπλής φόρτωσης στο debt-board.js). */
+(()=>{const s=document.createElement('script');s.src='./debt-board.js?v=542';s.defer=true;document.body.appendChild(s);})();
