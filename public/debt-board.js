@@ -1,12 +1,14 @@
 'use strict';
 /* Χρέη 3 μηνών: μικρή κάρτα στην Αρχική και στις Οφειλές. Ξεχωριστή καταγραφή (state.debtBoard) στο ίδιο αποθηκευμένο/συγχρονισμένο Ταμείο. Η πληρωμή μειώνει μόνο το υπόλοιπο: δεν δημιουργεί έξοδο, έσοδο ή Υποχρέωση, ώστε τα 750 € να μην διπλομετριούνται. Τα ποσά εδώ είναι σε ευρώ (όχι λεπτά). */
 (function(){
+if(window.__debtBoardLoaded)return;window.__debtBoardLoaded=true;
+try{
 const PEOPLE=[{id:'mother',name:'Μαμά',total:150},{id:'dionysis',name:'κ. Διονύσης',total:600}];
 const MONTHS=3;
 const round=v=>Math.round(Number(v||0)*100)/100;
 const fmt=new Intl.NumberFormat('el-GR',{style:'currency',currency:'EUR'});
 const money=v=>fmt.format(round(v));
-const todayISO=()=>(typeof today==='function'?today():new Date().toISOString().slice(0,10));
+const todayISO=()=>{const t=(typeof today==='function'?today():'');return /^\d{4}-\d{2}-\d{2}$/.test(t)?t:new Date().toISOString().slice(0,10);};
 const escHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function seed(){return{version:1,months:MONTHS,started:todayISO(),items:PEOPLE.map(p=>({id:p.id,name:p.name,total:p.total,paid:0})),payments:[]};}
 function normalize(b){
@@ -35,6 +37,7 @@ function draw(){
 style();const b=ensure();const cards=[];
 const home=document.getElementById('home');if(home)cards.push(mount('debtBoardHome',home,home.querySelector('.dashboard-links')));
 const bills=document.getElementById('bills');if(bills){const head=bills.querySelector('.page-head');cards.push(mount('debtBoardBills',bills,head?head.nextSibling:bills.firstChild));}
+if(!cards.length&&document.body)cards.push(mount('debtBoardHome',document.body,null));
 cards.filter(Boolean).forEach(el=>{el.innerHTML=cardHTML(b);});
 }
 document.addEventListener('click',e=>{
@@ -53,4 +56,5 @@ openForm=false;save();
 });
 if(typeof render==='function'){const oldRender=render;render=function(){const r=oldRender.apply(this,arguments);try{draw();}catch(err){console.warn('debt-board',err);}return r;};}
 ensure();draw();
+}catch(e){console.error('debt-board',e);const d=document.createElement('div');d.className='card debt-board';d.textContent='💳 Χρέη 3 μηνών: σφάλμα φόρτωσης ('+e.message+')';(document.getElementById('home')||document.body).appendChild(d);}
 })();
