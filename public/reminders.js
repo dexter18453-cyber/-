@@ -38,4 +38,4 @@ $('pushDate').value=today();paint();init();
 })();
 /* Έκδοση 5.41: φόρτωση κάρτας Χρέη 3 μηνών (με προστασία διπλής φόρτωσης στο debt-board.js). */
 (()=>{const s=document.createElement('script');s.src='./debt-board.js?v=542';s.defer=true;document.body?.appendChild(s);})();
-(()=>{const fix=()=>{document.querySelectorAll('body *').forEach(el=>{if(el.children.length===0&&el.textContent.includes('5.40'))el.textContent=el.textContent.replace('5.40','5.41');});};fix();setTimeout(fix,1000);})();
+(()=>{const fix=()=>{document.querySelectorAll?.('body *')?.forEach(el=>{if(el.children.length===0&&el.textContent.includes('5.40'))el.textContent=el.textContent.replace('5.40','5.41');});};fix();setTimeout(fix,1000);})();
